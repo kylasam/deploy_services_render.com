@@ -4,36 +4,45 @@
     {
       "id": "d016cdef-8bae-428a-908c-71849890e06c",
       "name": "Resend Webhook Trigger",
-      "parameters": {
-        "httpMethod": "POST",
-        "options": {},
-        "path": "wealthyo/resend-analytics"
-      },
+      "webhookId": "wealthyo-resend-analytics",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
       "position": [
         0,
         0
       ],
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "webhookId": "wealthyo-resend-analytics"
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wealthyo/resend-analytics",
+        "options": {}
+      }
     },
     {
       "id": "513b3bd0-852b-41c9-b1ad-4c273c34d613",
       "name": "Normalize Resend Event",
-      "parameters": {
-        "jsCode": "const body = $input.first().json;\nconst eventType = body.type || 'email.unknown';\nconst data = body.data || {};\nconst recipient = Array.isArray(data.to) ? data.to[0] : (data.to || 'unknown');\nconst subject = data.subject || 'No Subject';\nconst emailId = data.email_id || data.id || '';\nconst createdAt = data.created_at || new Date().toISOString();\n\nreturn [{\n  json: {\n    event_type: eventType.replace('.', '_'),\n    raw_type: eventType,\n    recipient: recipient.toLowerCase(),\n    subject: subject,\n    email_id: emailId,\n    created_at: createdAt,\n    posthog_payload: {\n      api_key: \"phc_nyTy8YcAKX2XGhqS5dGjP65kK5MSgQdKcRAXNjZKmWEu\",\n      event: `resend_${eventType.replace('.', '_')}`,\n      distinct_id: recipient.toLowerCase(),\n      properties: {\n        email_subject: subject,\n        resend_email_id: emailId,\n        event_time: createdAt,\n        channel: \"resend_email\"\n      }\n    }\n  }\n}];"
-      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         240,
         0
       ],
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst body = (raw.body && typeof raw.body === 'object') ? raw.body : raw;\nconst eventType = String(body.type || 'email.sent');\nconst data = body.data || {};\nconst recipientRaw = Array.isArray(data.to) ? data.to[0] : (data.to || '');\nconst recipient = String(recipientRaw || 'unknown').trim().toLowerCase();\nconst subject = String(data.subject || 'No Subject').replace(/'/g, \"''\");\nconst emailId = String(data.email_id || data.id || ('re_' + Date.now())).replace(/'/g, '');\nconst createdAt = body.created_at || data.created_at || new Date().toISOString();\n\nlet category = 'Transactional';\nconst subjLower = subject.toLowerCase();\nif (subjLower.includes('welcome') || subjLower.includes('waitlist') || subjLower.includes('beta')) {\n  category = 'Beta Waitlist Welcome';\n} else if (subjLower.includes('valuation') || subjLower.includes('briefing') || subjLower.includes('cashflow')) {\n  category = 'Executive Valuation Dues';\n} else if (subjLower.includes('shift alert') || subjLower.includes('threshold')) {\n  category = 'Threshold Watchdog';\n}\n\nlet status = 'Sent';\nif (eventType.includes('delivered')) status = 'Delivered';\nelse if (eventType.includes('opened')) status = 'Opened';\nelse if (eventType.includes('clicked')) status = 'Clicked';\nelse if (eventType.includes('bounced') || eventType.includes('failed')) status = 'Bounced';\n\nreturn [{\n  json: {\n    event_type: eventType.replace('.', '_'),\n    raw_type: eventType,\n    category: category,\n    recipient: recipient,\n    subject: subject,\n    status: status,\n    email_id: emailId,\n    created_at: createdAt,\n    posthog_payload: {\n      api_key: 'phc_nyTy8YcAKX2XGhqS5dGjP65kK5MSgQdKcRAXNjZKmWEu',\n      event: `resend_${eventType.replace('.', '_')}`,\n      distinct_id: recipient,\n      properties: {\n        email: recipient,\n        email_subject: subject,\n        email_category: category,\n        email_status: status,\n        resend_email_id: emailId,\n        event_time: createdAt,\n        channel: 'resend_email'\n      }\n    }\n  }\n}];"
+      }
     },
     {
       "id": "b7f81dad-0ba9-4cb9-b4c3-cb9912d6d242",
       "name": "Send Event to PostHog",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        -80
+      ],
       "parameters": {
+        "method": "POST",
+        "url": "https://eu.i.posthog.com/capture/",
+        "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
@@ -42,55 +51,122 @@
             }
           ]
         },
-        "jsonBody": "={{ JSON.stringify($json.posthog_payload) }}",
-        "method": "POST",
-        "options": {},
         "sendBody": true,
-        "sendHeaders": true,
         "specifyBody": "json",
-        "url": "https://eu.i.posthog.com/capture/"
-      },
+        "jsonBody": "={{ JSON.stringify($json.posthog_payload) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "bq-log-resend-event",
+      "name": "Log Resend Event to BigQuery",
+      "type": "n8n-nodes-base.googleBigQuery",
+      "typeVersion": 2,
       "position": [
-        480,
-        0
+        500,
+        100
       ],
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1
+      "parameters": {
+        "authentication": "serviceAccount",
+        "options": {},
+        "projectId": "wealthyo",
+        "sqlQuery": "INSERT INTO `wealthyo.wealthyo_admin.resend_email_events`\n(email_id, event_type, category, recipient, subject, status, created_at)\nVALUES (\n  '{{ $json.email_id }}',\n  '{{ $json.event_type }}',\n  '{{ $json.category }}',\n  '{{ $json.recipient }}',\n  '{{ $json.subject }}',\n  '{{ $json.status }}',\n  CURRENT_TIMESTAMP()\n);"
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "bASwMsmwad1HlC6B",
+          "name": "wealthyo-sa@wealthyo.iam.gserviceaccount.com"
+        }
+      }
+    },
+    {
+      "id": "sync-waitlist-lead-node",
+      "name": "Sync Waitlist Lead (ClickUp + Slack)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        520
+      ],
+      "parameters": {
+        "jsCode": "\nconst item = $input.first().json || {};\nconst recipient = String(item.recipient || '').trim().toLowerCase();\nconst category = String(item.category || '');\nconst rawType = String(item.raw_type || '');\n\n// Only trigger lead orchestration on delivered Welcome emails to actual users (not admin notifications)\nif (\n  category !== 'Beta Waitlist Welcome' ||\n  rawType !== 'email.delivered' ||\n  !recipient ||\n  recipient === 'unknown' ||\n  recipient === 'supportwealthyo@gmail.com'\n) {\n  return [{\n    json: {\n      ...item,\n      should_sync_fillout: false,\n      fillout_submission_id: '',\n      fillout_name: '',\n      fillout_source: ''\n    }\n  }];\n}\n\nconst filloutKey = 'sk_prod_T5zDo3ghWLuLQEJbBS3Nv59Zg6gXP8nVXQYPsCQOAiThZDLS6j1NpwymTcDFtrG4MwONusYAVUn0g3a2BbNAE3ZKYEStUsp1oMs_503653';\nconst cuToken = 'pk_308598557_9CP65EANIWJ0XHF9NUOFGMFUDCAMPPM5';\nconst slackWebhook = 'YOUR_SLACK_WEBHOOK_URL';\nconst listId = '901222576924';\n\nlet fullName = recipient.split('@')[0];\nlet source = 'Website Waitlist Form (/waitlist)';\nlet submissionId = 'waitlist_' + Date.now();\nlet profileDetails = '';\n\ntry {\n  const foResp = await this.helpers.httpRequest({\n    method: 'GET',\n    url: 'https://api.fillout.com/v1/api/forms/h7rE2ALEUvus/submissions?limit=50',\n    headers: { Authorization: `Bearer ${filloutKey}` },\n    json: true\n  });\n  const submissions = (foResp && foResp.responses) || [];\n  for (const sub of submissions) {\n    const qMap = {};\n    for (const q of (sub.questions || [])) {\n      if (q.name && q.value !== null && q.value !== undefined) {\n        qMap[q.name] = Array.isArray(q.value) ? q.value.join(', ') : String(q.value);\n      }\n    }\n    const subEmail = String(qMap['Email Address'] || '').trim().toLowerCase();\n    if (subEmail === recipient) {\n      submissionId = sub.submissionId || submissionId;\n      fullName = qMap['Full Name'] || fullName;\n      const hearAbout = qMap['How did you hear about us?'] || 'Direct';\n      source = `Fillout Beta Form (${hearAbout})`;\n      profileDetails = [\n        qMap['Current State / Union Territory (India)'] ? `\u2022 *Location*: ${qMap['Current State / Union Territory (India)']}` : '',\n        qMap['What is your role or profession?'] ? `\u2022 *Role*: ${qMap['What is your role or profession?']} (${qMap['Which industry do you work in?'] || 'N/A'})` : '',\n        qMap['Which assets do you currently hold or invest in?'] ? `\u2022 *Assets*: ${qMap['Which assets do you currently hold or invest in?']}` : '',\n        qMap['How do you currently track your investments and net worth?'] ? `\u2022 *Current Tool*: ${qMap['How do you currently track your investments and net worth?']}` : '',\n        qMap['Would you track investments for yourself or your entire family?'] ? `\u2022 *Scope*: ${qMap['Would you track investments for yourself or your entire family?']}` : ''\n      ].filter(Boolean).join('\\n');\n      break;\n    }\n  }\n} catch (e) {\n  // Fallback if Fillout lookup fails\n}\n\n// Check ClickUp list 901222576924 to avoid duplicate tickets\nlet ticketUrl = 'https://app.clickup.com';\nlet createdNewTicket = false;\ntry {\n  const cuListResp = await this.helpers.httpRequest({\n    method: 'GET',\n    url: `https://api.clickup.com/api/v2/list/${listId}/task?include_closed=true`,\n    headers: { Authorization: cuToken },\n    json: true\n  });\n  const tasks = (cuListResp && cuListResp.tasks) || [];\n  const existing = tasks.find(t => String(t.name || '').toLowerCase().includes(recipient));\n  if (existing) {\n    ticketUrl = existing.url || `https://app.clickup.com/t/${existing.id}`;\n  } else {\n    const createResp = await this.helpers.httpRequest({\n      method: 'POST',\n      url: `https://api.clickup.com/api/v2/list/${listId}/task`,\n      headers: { Authorization: cuToken, 'Content-Type': 'application/json' },\n      body: {\n        name: `${fullName} (${recipient})`,\n        markdown_description: `### \ud83d\ude80 New Beta Waitlist Lead: ${fullName}\\n- **Email**: \\`${recipient}\\`\\n- **Source**: \\`${source}\\`\\n- **Welcome Email**: \u2705 Delivered (\\`${item.email_id}\\`)\\n\\n${profileDetails}`,\n        status: 'confirm waiting list',\n        priority: 2\n      },\n      json: true\n    });\n    ticketUrl = (createResp && createResp.url) || ticketUrl;\n    createdNewTicket = true;\n  }\n} catch (e) {\n  // Ignore ClickUp error\n}\n\n// Send real-time Slack notification if we just created the ticket (or first delivery)\nif (createdNewTicket) {\n  try {\n    await this.helpers.httpRequest({\n      method: 'POST',\n      url: slackWebhook,\n      headers: { 'Content-Type': 'application/json' },\n      body: {\n        text: `\ud83d\ude80 New Beta Waitlist Signup: ${fullName} (${recipient})`,\n        blocks: [\n          {\n            type: 'header',\n            text: { type: 'plain_text', text: '\ud83d\ude80 New Wealthyo Beta Waitlist Signup!', emoji: true }\n          },\n          {\n            type: 'section',\n            text: {\n              type: 'mrkdwn',\n              text: `*Lead*: *${fullName}* (\\`${recipient}\\`)\\n*How They Came In*: ${source}\\n*Welcome Email*: \u2705 Delivered via Resend\\n${profileDetails ? profileDetails + '\\n' : ''}*ClickUp Ticket*: <${ticketUrl}|Open in ClickUp (Confirm Waiting List)>`\n            }\n          }\n        ]\n      },\n      json: true\n    });\n  } catch (e) {}\n}\n\nreturn [{\n  json: {\n    ...item,\n    should_sync_fillout: true,\n    fillout_submission_id: String(submissionId).replace(/'/g, ''),\n    fillout_name: String(fullName).replace(/'/g, \"''\"),\n    fillout_source: String(source).replace(/'/g, \"''\")\n  }\n}];\n"
+      }
+    },
+    {
+      "id": "upsert-fillout-bq-node",
+      "name": "Ensure Fillout Backup in BigQuery",
+      "type": "n8n-nodes-base.googleBigQuery",
+      "typeVersion": 2,
+      "position": [
+        920,
+        520
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "projectId": "wealthyo",
+        "sqlQuery": "MERGE `wealthyo.wealthyo_admin.fillout_submissions` T\nUSING (SELECT '{{ $json.recipient }}' AS email, '{{ $json.fillout_submission_id }}' AS submission_id, '{{ $json.fillout_name }}' AS name, '{{ $json.fillout_source }}' AS source, {{ $json.should_sync_fillout }} AS should_sync) S\nON LOWER(T.email) = LOWER(S.email)\nWHEN NOT MATCHED AND S.should_sync = TRUE THEN\n  INSERT (submission_id, form_id, form_name, email, name, source, raw_payload, submitted_at)\n  VALUES (S.submission_id, 'h7rE2ALEUvus', 'Wealthyo Private Beta Waitlist', S.email, S.name, S.source, '{}', CURRENT_TIMESTAMP());",
+        "options": {}
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "bASwMsmwad1HlC6B",
+          "name": "wealthyo-sa@wealthyo.iam.gserviceaccount.com"
+        }
+      }
     }
   ],
   "connections": {
-    "Normalize Resend Event": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send Event to PostHog",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Resend Webhook Trigger": {
       "main": [
         [
           {
-            "index": 0,
             "node": "Normalize Resend Event",
-            "type": "main"
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Resend Event": {
+      "main": [
+        [
+          {
+            "node": "Send Event to PostHog",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log Resend Event to BigQuery",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sync Waitlist Lead (ClickUp + Slack)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync Waitlist Lead (ClickUp + Slack)": {
+      "main": [
+        [
+          {
+            "node": "Ensure Fillout Backup in BigQuery",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
     }
   },
-  "active": true,
   "settings": {
-    "availableInMCP": true,
-    "binaryMode": "separate",
     "executionOrder": "v1",
-    "errorWorkflow": "ykngoIBwQiq2aZ8a"
-  },
-  "versionId": "d36ec144-a3e5-40dc-8453-4c6b2e419c96",
-  "id": "n51nE1cH2NDIw4We",
-  "meta": null,
-  "tags": []
+    "errorWorkflow": "ykngoIBwQiq2aZ8a",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionTimeout": 300
+  }
 }

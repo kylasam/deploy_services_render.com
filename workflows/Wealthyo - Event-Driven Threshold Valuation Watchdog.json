@@ -1,0 +1,248 @@
+{
+  "name": "Wealthyo - Event-Driven Threshold Valuation Watchdog",
+  "nodes": [
+    {
+      "id": "schedule-post-market",
+      "name": "Schedule: Daily Post-Market (18:30 IST)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 13 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "webhook-trigger",
+      "name": "Webhook: On Asset Mutation",
+      "webhookId": "b50cfe28-4e50-4b9a-9e66-974530e00b07",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        500
+      ],
+      "parameters": {
+        "path": "wealthyo-threshold-eval",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "responseData": "allEntries"
+      }
+    },
+    {
+      "id": "bq-eval-threshold",
+      "name": "Query BigQuery Threshold Delta",
+      "type": "n8n-nodes-base.googleBigQuery",
+      "typeVersion": 2,
+      "position": [
+        500,
+        400
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "options": {},
+        "projectId": "wealthyo",
+        "sqlQuery": "WITH latest_calc AS (\n  SELECT \n    'MtrMlxOMqHZfoBOmSeP5ZdPG14Z2' AS customer_uid,\n    'arusamy71053@gmail.com' AS email,\n    'Aru' AS user_name,\n    SUM(total_value) AS current_valuation\n  FROM `wealthyo.wealthyo_customer_MtrMlxOMqHZfoBOmSeP5ZdPG14Z2.overview_summary`\n),\nlast_hist AS (\n  SELECT \n    customer_uid,\n    total_valuation AS last_valuation,\n    recorded_at\n  FROM `wealthyo.wealthyo_admin.net_worth_history`\n  WHERE customer_uid = 'MtrMlxOMqHZfoBOmSeP5ZdPG14Z2'\n  ORDER BY recorded_at DESC\n  LIMIT 1\n)\nSELECT \n  c.customer_uid,\n  c.email,\n  c.user_name,\n  c.current_valuation,\n  COALESCE(h.last_valuation, c.current_valuation) AS last_valuation,\n  ROUND(c.current_valuation - COALESCE(h.last_valuation, c.current_valuation), 2) AS delta_valuation,\n  ROUND(((c.current_valuation - COALESCE(h.last_valuation, c.current_valuation)) / NULLIF(h.last_valuation, 0)) * 100, 2) AS delta_percent,\n  CASE \n    WHEN ABS(c.current_valuation - COALESCE(h.last_valuation, c.current_valuation)) >= 100000 \n      OR ABS((c.current_valuation - COALESCE(h.last_valuation, c.current_valuation)) / NULLIF(h.last_valuation, 0)) >= 0.02\n    THEN TRUE \n    ELSE FALSE \n  END AS should_trigger_threshold_alert\nFROM latest_calc c\nLEFT JOIN last_hist h ON c.customer_uid = h.customer_uid;"
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "bASwMsmwad1HlC6B",
+          "name": "wealthyo-sa@wealthyo.iam.gserviceaccount.com"
+        }
+      }
+    },
+    {
+      "id": "filter-threshold-hit",
+      "name": "Filter: Only If Threshold Hit (>=1L or >=2%)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        760,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.should_trigger_threshold_alert }}",
+              "value2": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "code-build-alert-html",
+      "name": "Build Responsive Threshold Alert HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        360
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst currentVal = item.current_valuation;\nconst lastVal = item.last_valuation;\nconst deltaVal = item.delta_valuation;\nconst deltaPct = item.delta_percent;\nconst recipient = item.email || \"arusamy71053@gmail.com\";\n\nconst fmt = (num) => \"\u20b9\" + Math.round(Number(num || 0)).toLocaleString(\"en-IN\");\nconst trendColor = deltaVal >= 0 ? \"#00ff88\" : \"#f43f5e\";\nconst trendSymbol = deltaVal >= 0 ? \"\u25b2 +\" : \"\u25bc \";\n\nconst htmlBody = `<!DOCTYPE html>\n<html>\n<body style=\"background-color:#060a12;margin:0;padding:20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;\">\n  <div style=\"max-width:600px;margin:0 auto;background:#0f172a;border:1.5px solid ${trendColor};border-radius:20px;padding:24px;color:#f8fafc;\">\n    <div style=\"text-align:center;padding-bottom:16px;border-bottom:1px solid rgba(255,255,255,0.08);\">\n      <span style=\"background:rgba(0,255,136,0.12);color:${trendColor};border:1px solid ${trendColor};border-radius:99px;padding:4px 12px;font-size:10px;font-weight:800;letter-spacing:0.1em;\">\u26a1 THRESHOLD NET WORTH ALERT</span>\n      <h2 style=\"color:#ffd700;margin:8px 0 4px;font-size:22px;\">Material Portfolio Shift Detected</h2>\n      <p style=\"color:#94a3b8;font-size:12px;margin:0;\">Trigger: Threshold filter (\u00b1\u20b91,00,000 or \u00b12.0% drift)</p>\n    </div>\n    <div style=\"padding:16px 0;\">\n      <p style=\"font-size:14px;color:#cbd5e1;line-height:1.5;\">Hello <strong>Aru</strong>, your portfolio experienced a notable valuation shift:</p>\n      <div style=\"display:flex;gap:10px;margin:16px 0;\">\n        <div style=\"flex:1;background:rgba(255,215,0,0.08);border:1px solid rgba(255,215,0,0.3);border-radius:12px;padding:12px;text-align:center;\">\n          <div style=\"font-size:10px;color:#94a3b8;text-transform:uppercase;\">New Net Worth</div>\n          <div style=\"font-size:20px;font-weight:900;color:#ffd700;margin-top:4px;\">${fmt(currentVal)}</div>\n        </div>\n        <div style=\"flex:1;background:rgba(0,255,136,0.08);border:1px solid ${trendColor};border-radius:12px;padding:12px;text-align:center;\">\n          <div style=\"font-size:10px;color:#94a3b8;text-transform:uppercase;\">Movement</div>\n          <div style=\"font-size:20px;font-weight:900;color:${trendColor};margin-top:4px;\">${trendSymbol}${fmt(deltaVal)} (${deltaPct > 0 ? \"+\" : \"\"}${deltaPct}%)</div>\n        </div>\n      </div>\n    </div>\n    <div style=\"text-align:center;margin:20px 0;\">\n      <a href=\"https://wealthyo.web.app/dashboard\" style=\"background:linear-gradient(135deg,#ffd700,#f59e0b);color:#060a12;font-weight:900;text-decoration:none;padding:12px 24px;border-radius:12px;display:inline-block;font-size:13px;\">Inspect Live Dashboard \u2197</a>\n    </div>\n    <div style=\"font-size:10px;color:#64748b;text-align:center;border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;\">\n      Wealthyo Household Engine \u00b7 Threshold Drift Watchdog \u00b7 <a href=\"https://wealthyo.web.app/notifications\" style=\"color:#94a3b8;\">Manage Thresholds</a>\n    </div>\n  </div>\n</body>\n</html>`;\n\nreturn [{\n  json: {\n    from: \"Wealthyo Alerts <alerts@wealthyo.in>\",\n    to: recipient,\n    subject: `\u26a1 [PORTFOLIO SHIFT ALERT] Net Worth Moved by ${trendSymbol}${fmt(deltaVal)} (${deltaPct > 0 ? \"+\" : \"\"}${deltaPct}%)`,\n    html: htmlBody,\n    current_val: currentVal,\n    last_val: lastVal,\n    delta_val: deltaVal,\n    delta_pct: deltaPct\n  }\n}];"
+      }
+    },
+    {
+      "id": "dispatch-threshold-email",
+      "name": "Dispatch Threshold Email via Resend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1280,
+        360
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_RESEND_API_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "Wealthyo-Alerts/1.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "from",
+              "value": "={{ $json.from }}"
+            },
+            {
+              "name": "to",
+              "value": "={{ $json.to }}"
+            },
+            {
+              "name": "subject",
+              "value": "={{ $json.subject }}"
+            },
+            {
+              "name": "html",
+              "value": "={{ $json.html }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bq-update-snapshot",
+      "name": "Record Shift in BigQuery Snapshot History",
+      "type": "n8n-nodes-base.googleBigQuery",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        360
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "options": {},
+        "projectId": "wealthyo",
+        "sqlQuery": "INSERT INTO `wealthyo.wealthyo_admin.net_worth_history` (customer_uid, email, recorded_at, total_valuation, previous_valuation, delta_valuation, delta_percent, triggered_alert, notes) VALUES ('MtrMlxOMqHZfoBOmSeP5ZdPG14Z2', 'arusamy71053@gmail.com', CURRENT_TIMESTAMP(), {{ $('Build Responsive Threshold Alert HTML').item.json.current_val }}, {{ $('Build Responsive Threshold Alert HTML').item.json.last_val }}, {{ $('Build Responsive Threshold Alert HTML').item.json.delta_val }}, {{ $('Build Responsive Threshold Alert HTML').item.json.delta_pct }}, true, 'n8n Threshold Alert Dispatched');"
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "bASwMsmwad1HlC6B",
+          "name": "wealthyo-sa@wealthyo.iam.gserviceaccount.com"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule: Daily Post-Market (18:30 IST)": {
+      "main": [
+        [
+          {
+            "node": "Query BigQuery Threshold Delta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: On Asset Mutation": {
+      "main": [
+        [
+          {
+            "node": "Query BigQuery Threshold Delta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query BigQuery Threshold Delta": {
+      "main": [
+        [
+          {
+            "node": "Filter: Only If Threshold Hit (>=1L or >=2%)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter: Only If Threshold Hit (>=1L or >=2%)": {
+      "main": [
+        [
+          {
+            "node": "Build Responsive Threshold Alert HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Responsive Threshold Alert HTML": {
+      "main": [
+        [
+          {
+            "node": "Dispatch Threshold Email via Resend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch Threshold Email via Resend": {
+      "main": [
+        [
+          {
+            "node": "Record Shift in BigQuery Snapshot History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "errorWorkflow": "ykngoIBwQiq2aZ8a",
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1",
+    "executionTimeout": 300
+  }
+}
