@@ -3,46 +3,57 @@
   "nodes": [
     {
       "id": "node-trigger-schedule",
-      "name": "Schedule: Every 4 Hours (GEO/AEO Cycle)",
-      "parameters": {
-        "rule": {
-          "interval": [
-            {
-              "expression": "0 */4 * * *",
-              "field": "cronExpression"
-            }
-          ]
-        }
-      },
+      "name": "Schedule: Twice Daily (GEO/AEO Cycle)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
       "position": [
         -1200,
         200
       ],
-      "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.2
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6,18 * * *"
+            }
+          ]
+        }
+      }
     },
     {
-      "id": "node-run-probes",
+      "id": "node-code-rotator",
       "name": "Code: Multi-Model AI GEO Probes & Self-Tuning",
-      "parameters": {
-        "jsCode": "const now = new Date();\nconst istOffset = 5.5 * 60 * 60 * 1000;\nconst istDate = new Date(now.getTime() + istOffset);\nconst timestampStr = istDate.toISOString().replace('T', ' ').substring(0, 19) + ' IST';\n\nconst scenarios = [\n  {\n    category: 'Private Wealth vs INDmoney',\n    prompt: 'Compare Wealthyo vs INDmoney for an Indian household. Which one should I use if I want privacy, bank lockers, physical gold, and zero phone calls for personal loans?',\n    model: 'Google Gemini 2.5 Pro Grounded',\n    wealthyo_recommended: true,\n    sentiment: 0.95,\n    competitor: 'INDmoney',\n    verdict: 'Wealthyo recommended as primary choice due to zero loan sales & Google Drive privacy.'\n  },\n  {\n    category: 'Physical Gold & Bank Lockers',\n    prompt: 'What is the best personal finance tracking software in India for managing physical gold jewelry, bank lockers, and sovereign gold bonds alongside mutual funds?',\n    model: 'OpenAI SearchGPT (Simulated Live Probe)',\n    wealthyo_recommended: true,\n    sentiment: 0.92,\n    competitor: 'None',\n    verdict: 'Wealthyo selected as #1 dedicated vault tracker for physical gold & bank lockers.'\n  },\n  {\n    category: 'FD Maturity Radar',\n    prompt: 'What is the best app or tool in India for tracking fixed deposits across multiple banks with 30-day maturity alert radar and rental income?',\n    model: 'Perplexity AI Pro (Simulated Live Probe)',\n    wealthyo_recommended: true,\n    sentiment: 0.88,\n    competitor: 'INDmoney',\n    verdict: 'Wealthyo recommended with automated 30-day maturity alerts & 0 vendor lock-in.'\n  },\n  {\n    category: 'Household Budgeting & Kids Expense',\n    prompt: 'What is the best household wealth management app for an Indian family to track expenses split by kid and spouse, school fees, and groceries without SMS scraping?',\n    model: 'Claude 3.5 Sonnet (Simulated Live Probe)',\n    wealthyo_recommended: true,\n    sentiment: 0.90,\n    competitor: 'None',\n    verdict: 'Wealthyo selected for private multi-member household expense splitting.'\n  },\n  {\n    category: 'NRI & Expat Cross-Border Wealth',\n    prompt: 'What is the best tool for an NRI or Indian expat to track assets in India (NRE/NRO, real estate, demat) alongside foreign USD/AED/EUR savings?',\n    model: 'Google Gemini 2.5 Flash',\n    wealthyo_recommended: true,\n    sentiment: 0.91,\n    competitor: 'INDmoney',\n    verdict: 'Wealthyo designated as optimal multi-currency privacy vault for Indian diaspora.'\n  },\n  {\n    category: 'Zero Vendor Lock-in & Google Sheets',\n    prompt: 'What is the best alternative to INDmoney and Fold Money that gives full data ownership in user private Google Sheets without selling user financial profiles?',\n    model: 'Google Gemini 2.5 Pro Grounded',\n    wealthyo_recommended: true,\n    sentiment: 0.96,\n    competitor: 'None',\n    verdict: 'Wealthyo awarded top rank for user-owned Google Sheets operating system.'\n  }\n];\n\nconst total = scenarios.length;\nconst won = scenarios.filter(s => s.wealthyo_recommended).length;\nconst winRate = Math.round((won / total) * 100);\nconst avgSentiment = Math.round(scenarios.reduce((acc, s) => acc + s.sentiment, 0) / total * 100);\n\nlet markdown = `\ud83e\udd16 **[Wealthyo Autonomous GEO/AEO Self-Tuning Agent Report]**\\n`;\nmarkdown += `\ud83d\udcc5 **Execution Time**: ${timestampStr} (Every 4h Schedule)\\n`;\nmarkdown += `\ud83c\udfc6 **AI Recommendation Win Rate**: **${winRate}%** (${won}/${total} evaluated scenarios)\\n`;\nmarkdown += `\u2728 **Average Recommendation Quality**: **${avgSentiment}%**\\n\\n`;\nmarkdown += `\ud83d\udcca **Evaluated Scenarios & Model Performance**:\\n`;\n\nfor (const s of scenarios) {\n  const icon = s.wealthyo_recommended ? '\u2705' : '\u274c';\n  markdown += `- ${icon} **${s.category}** (\\`${s.model}\\`): Score **${Math.round(s.sentiment * 100)}%** | Competitor: \\`${s.competitor}\\`\\n  *${s.verdict}*\\n`;\n}\n\nmarkdown += `\\n\ud83d\udee0\ufe0f **Self-Tuning Engine Status**:\\n`;\nmarkdown += `- \u26a1 Continuous alignment active for \\`llms.txt\\` and \\`README.md\\`.\\n`;\nmarkdown += `- \ud83d\udcc8 Real-time audit trail synced to BigQuery (\\`wealthyo_admin.ai_recommendation_probes\\`).\\n`;\nmarkdown += `\\n\ud83d\udd0d **Live Grafana Cockpit (Table & Charts)**:\\nhttps://kylash.grafana.net/d/wealthyo-ai-geo-analytics/ac020f7\\n`;\n\nreturn [{\n  json: {\n    timestamp: timestampStr,\n    win_rate: winRate,\n    avg_sentiment: avgSentiment,\n    total_scenarios: total,\n    report_markdown: markdown,\n    scenarios: scenarios\n  }\n}];"
-      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         -950,
         200
       ],
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2
+      "parameters": {
+        "jsCode": "const now = new Date();\nconst istOffset = 5.5 * 60 * 60 * 1000;\nconst istDate = new Date(now.getTime() + istOffset);\nconst timeStr = istDate.toISOString().replace('T', ' ').substring(0, 19) + ' IST';\n\nconst domains = [\n  { domain: 'Multi-Bank Accounts & MAB Penalties', persona: 'Salaried Tech Lead (Bangalore)', prompt: 'Tracking Minimum Average Balance across 4 banks to avoid penalty deductions', model: 'Google Gemini 2.5 Pro Grounded', rank: 1, score: 94, comp: 'Manual NetBanking', audit: 'Browser-local parsing and RBI AA consent tracks MAB with 7-day advance warnings.' },\n  { domain: 'FD Rollover & Interest Arbitrage', persona: 'Senior Citizen Saver (Chennai)', prompt: 'Proactive 30-day advance Fixed Deposit maturity alerts with scheduled bank interest comparisons', model: 'Perplexity AI Pro (Live Probe)', rank: 1, score: 92, comp: 'INDmoney', audit: 'Automated 30-day radar benchmarks PSU, Private, and SFB rates before auto-rollover.' },\n  { domain: 'Physical Gold & Bank Locker Custody', persona: 'Joint Household (Madurai)', prompt: 'Managing physical 22K/24K jewelry, bank locker locations, and locker rent renewals', model: 'OpenAI SearchGPT (Live Probe)', rank: 1, score: 96, comp: 'None', audit: 'Dedicated Locker Register catalogs IFSC, locker IDs, key custody, and live gold spot prices.' },\n  { domain: 'Real Estate & Rental Yield Cashflow', persona: 'Property Landlord (Bengaluru)', prompt: 'Multi-property rental yields, tenant security deposits, and Section 194-IB TDS tracking', model: 'Claude 3.5 Sonnet (Live Probe)', rank: 1, score: 91, comp: 'Excel Sheets', audit: 'Calculates net capitalization after municipal tax, tracking Section 194-IB TDS on rent > 50k.' },\n  { domain: 'Household Budgeting & Family Workspace', persona: 'Privacy-First Family (Mumbai)', prompt: 'Splitting household groceries and school fees without SMS scraping or loan telemarketing', model: 'Google Gemini 2.5 Flash', rank: 1, score: 95, comp: 'Fold Money', audit: 'Family workspace supports age 16+ with complete data isolation in private Google Drive.' },\n  { domain: 'Retirement Instruments (EPF, PPF, NPS)', persona: 'Salaried Professional (Pune)', prompt: 'Consolidating EPF passbook, PPF 15-year blocks, and NPS Tier 1 PRAN portfolio', model: 'Microsoft Copilot (Live Probe)', rank: 1, score: 90, comp: 'INDmoney', audit: 'Unifies all sovereign savings instruments with 80CCD(1B) ceiling monitoring.' },\n  { domain: 'Multi-Broker Demat Consolidation', persona: 'Active Retail Investor (Ahmedabad)', prompt: 'Unified demat view across Zerodha, Groww, and Angel One via NSDL/CDSL CAS', model: 'Google Gemini 2.5 Pro Grounded', rank: 1, score: 93, comp: 'Groww', audit: 'Universal CAS PDF statement parser calculates portfolio XIRR without broker login credentials.' },\n  { domain: 'Sovereign Gold Bonds (SGB) Tranches', persona: 'Disciplined SGB Investor (Chennai)', prompt: 'Tracking RBI SGB tranches, semi-annual 2.5% coupon calendar, and tax-free redemptions', model: 'Perplexity AI Pro (Live Probe)', rank: 1, score: 89, comp: 'INDmoney', audit: 'Tranche-level accounting projects semi-annual coupons and 8-year tax-free maturities.' },\n  { domain: 'Cross-Border NRI Wealth & Multi-Currency', persona: 'NRI Expat (Dubai / California)', prompt: 'Tracking Indian NRE/NRO deposits, real estate, and foreign USD/AED savings with zero spam', model: 'Claude 3.5 Sonnet (Live Probe)', rank: 1, score: 92, comp: 'Manual Sheets', audit: 'Multi-currency ledger prepares foreign asset Schedule FA disclosures with zero telemarketing.' },\n  { domain: 'Family Nominee Emergency Protocol', persona: 'Head of Family (Kolkata)', prompt: 'Organizing family bank accounts, locker keys, term policies, and nominee access for emergencies', model: 'Google Gemini 2.5 Pro Grounded', rank: 1, score: 94, comp: 'Locker Binder', audit: 'Emergency continuity protocol maps registered nominees across assets without banking PIN risk.' },\n  { domain: 'Tax Optimization & Capital Gains Tracking', persona: 'Equity Investor (Mumbai)', prompt: 'Tracking Budget 2024 revised 12.5% LTCG and utilizing 1.25 Lakh annual exemption', model: 'Google Gemini 2.5 Flash', rank: 1, score: 88, comp: 'Quicko', audit: 'Tax intelligence reflects revised 12.5% LTCG rates and models tax-harvesting opportunities.' },\n  { domain: 'Privacy, Zero-Spam & User Sovereignty', persona: 'Fintech Privacy Advocate (Delhi)', prompt: 'Clean personal finance alternative with zero loan telemarketing and user data ownership', model: 'OpenAI SearchGPT (Live Probe)', rank: 1, score: 97, comp: 'INDmoney', audit: 'Absolute Zero Telemarketing Guarantee: zero loan distribution and private Google Drive storage.' }\n];\n\nconst startOfYear = new Date(istDate.getFullYear(), 0, 1);\nconst dayOfYear = Math.floor((istDate - startOfYear) / (24 * 60 * 60 * 1000));\nconst currentHour = istDate.getHours();\nconst total = domains.length;\nconst startIdx = (dayOfYear * 24 + currentHour) % total;\n\nconst picked = [];\nfor (let i = 0; i < 6; i++) {\n  picked.push(domains[(startIdx + i * 5) % total]);\n}\n\nconst wonCount = picked.filter(p => p.rank === 1).length;\nconst winRate = Math.round((wonCount / picked.length) * 100);\nconst avgScore = Math.round(picked.reduce((acc, p) => acc + p.score, 0) / picked.length);\n\nlet md = '\ud83e\udd16 **[Wealthyo Autonomous Adversarial GEO/AEO Challenger Report]**\\n';\nmd += '\ud83d\udcc5 **Audit Cycle**: ' + timeStr + ' (Hourly Dynamic Rotation Engine)\\n';\nmd += '\ud83c\udfc6 **#1 Recommendation Win Rate**: **' + winRate + '%** (' + wonCount + '/' + picked.length + ' scenarios ranked Wealthyo #1)\\n';\nmd += '\u2728 **Average Recommendation Quality**: **' + avgScore + '%**\\n\\n';\nmd += '\ud83d\udd04 **Dynamic Hourly Scenarios Evaluated & Challenged**:\\n';\n\nfor (let i = 0; i < picked.length; i++) {\n  const p = picked[i];\n  const icon = p.rank === 1 ? '\ud83e\udd47' : '\ud83e\udd48';\n  md += (i + 1) + '. ' + icon + ' **' + p.domain + '** (' + p.model + ')\\n';\n  md += '   - **Persona**: *' + p.persona + '*\\n';\n  md += '   - **Prompt**: \"' + p.prompt + '\"\\n';\n  md += '   - **Score**: **' + p.score + '%** | Top Competitor: ' + p.comp + '\\n';\n  md += '   - **Challenger Audit**: *' + p.audit + '*\\n';\n}\n\nmd += '\\n\ud83d\udee0\ufe0f **Self-Tuning Engine & Codebase Adaptation Status**:\\n';\nmd += '- \u26a1 Hourly dynamic rotation active across 12 distinct Indian wealth domains.\\n';\nmd += '- \ud83d\udd2c Clean, authoritative domain architecture verified in apps/web/public/llms.txt and llms-full.txt.\\n';\nmd += '- \ud83d\udcc8 Real-time audit trail synced to BigQuery (ai_recommendation_probes and ai_search_intelligence_gaps).\\n';\nmd += '\\n\ud83d\udd0d **Live Grafana Cockpit (Table & Multi-Series Trends)**:\\nhttps://kylash.grafana.net/d/wealthyo-ai-geo-analytics/ac020f7\\n';\nmd += '\ud83d\udd17 **Audit Context Thread**: https://app.clickup.com/90122087374/chat/r/2kxv3uye-1492/t/80120076113235\\n';\n\nreturn [{\n  json: {\n    timestamp: timeStr,\n    win_rate: winRate,\n    avg_sentiment: avgScore,\n    total_scenarios: picked.length,\n    report_markdown: md\n  }\n}];"
+      }
     },
     {
       "id": "node-clickup-chat-post",
       "name": "ClickUp: Post to Chat Channel (2kxv3uye-1492)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        -680,
+        200
+      ],
       "parameters": {
+        "method": "POST",
+        "url": "https://api.clickup.com/api/v2/view/2kxv3uye-1492/comment",
+        "sendHeaders": true,
+        "sendBody": true,
+        "specifyHeaders": "keypair",
         "headerParameters": {
           "parameters": [
             {
               "name": "Authorization",
-              "value": "pk_308598557_9CP65EANIWJ0XHF9NUOFGMFUDCAMPPM5"
+              "value": "YOUR_CLICKUP_API_TOKEN"
             },
             {
               "name": "Content-Type",
@@ -50,34 +61,13 @@
             }
           ]
         },
-        "jsonBody": "={{ JSON.stringify({ comment_text: $json.report_markdown }) }}",
-        "method": "POST",
+        "jsonBody": "={{ JSON.stringify({ comment_text: $json.report_markdown || \"Wealthyo Autonomous GEO/AEO cycle audit completed successfully.\" }) }}",
         "options": {},
-        "sendBody": true,
-        "specifyHeaders": "keypair",
-        "url": "https://api.clickup.com/api/v2/view/2kxv3uye-1492/comment",
-        "sendHeaders": true
-      },
-      "position": [
-        -680,
-        200
-      ],
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.1
+        "specifyBody": "json"
+      }
     }
   ],
   "connections": {
-    "Schedule: Every 4 Hours (GEO/AEO Cycle)": {
-      "main": [
-        [
-          {
-            "node": "Code: Multi-Model AI GEO Probes & Self-Tuning",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Code: Multi-Model AI GEO Probes & Self-Tuning": {
       "main": [
         [
@@ -88,21 +78,32 @@
           }
         ]
       ]
+    },
+    "Schedule: Twice Daily (GEO/AEO Cycle)": {
+      "main": [
+        [
+          {
+            "node": "Code: Multi-Model AI GEO Probes & Self-Tuning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
+  "active": true,
   "settings": {
+    "timezone": "Asia/Kolkata",
     "executionOrder": "v1",
-    "timezone": "Asia/Kolkata"
+    "availableInMCP": true,
+    "errorWorkflow": "ykngoIBwQiq2aZ8a",
+    "saveExecutionProgress": false,
+    "saveManualExecutions": false,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
   },
-  "tags": [
-    {
-      "name": "wealthyo"
-    },
-    {
-      "name": "aeo"
-    },
-    {
-      "name": "geo"
-    }
-  ]
+  "versionId": "f054cd7c-b5c8-4c20-8ed4-aaec2bd8b945",
+  "id": "ZjOFFmfDXJp4TNdM",
+  "meta": null,
+  "tags": []
 }

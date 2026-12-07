@@ -1,0 +1,418 @@
+{
+  "id": "eiNHE1wO5BJZUl1S",
+  "name": "Wealthyo & Homelyo - Linktree Multi-Workspace Message Router",
+  "description": null,
+  "active": true,
+  "activeVersionId": "2f78caf3-6862-4ca2-aac4-ffbb3d28fb5a",
+  "createdAt": "2026-10-28T01:30:56.085Z",
+  "updatedAt": "2026-10-28T01:40:22.177Z",
+  "isArchived": false,
+  "versionId": "2f78caf3-6862-4ca2-aac4-ffbb3d28fb5a",
+  "versionCounter": 3,
+  "sourceWorkflowId": null,
+  "triggerCount": 3,
+  "nodes": [
+    {
+      "id": "schedule-poll-linktree",
+      "name": "Schedule: Poll Linktree MCP Inbox (Every 30m)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        180
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "webhook-post-linktree-msg",
+      "name": "Webhook: Direct Linktree Message (POST)",
+      "webhookId": "linktree-message-post",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        380
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "linktree-message",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "webhook-get-linktree-form",
+      "name": "Webhook: Direct Linktree Message Form (GET)",
+      "webhookId": "linktree-portal-get",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        580
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "linktree-portal",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "code-route-linktree-msg",
+      "name": "Linktree MCP Poller & ClickUp Multi-Workspace Router",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        280
+      ],
+      "parameters": {
+        "jsCode": "// Unified Linktree Inbox Poller & Direct Webhook Router -> Wealthyo vs Homelyo ClickUp Workspaces\nconst staticData = $getWorkflowStaticData('global');\n\nconst CLIENT_ID = \"UDMyQUNWcHVkazhNTmZ0bXBmMUxSMXBXNWs4czpUUEEzTElqMkwyYkxLY3BCMkg2N2IwZXk4WFVjMXcj\";\nconst TOKEN_ENDPOINT = \"https://ciam.linktr.ee/oauth2/v1/apps/agentic/P32ACVpudk8MNftmpf1LR1pW5k8s/MS3C64tMj5Trl5KunDJVudGIMAeGB/token\";\nconst MCP_ENDPOINT = \"https://mcp.linktr.ee/mcp\";\n\nconst WEALTHYO_CLICKUP_TOKEN = \"pk_308598557_9CP65EANIWJ0XHF9NUOFGMFUDCAMPPM5\";\nconst WEALTHYO_WORKSPACE_ID = \"90122087374\";\nconst WEALTHYO_LINKTREE_CHANNEL_ID = \"2kxv3uye-2412\"; // Dedicated '#LinkTree' channel in Wealthyo Workspace\nconst WEALTHYO_SUPPORT_LIST_ID = \"901222368598\"; // Support Tickets list\n\nconst HOMELYO_CLICKUP_TOKEN = \"pk_314452952_6STD829UQJXD0ROPHUVS41YXEPHXUIE2\";\nconst HOMELYO_WORKSPACE_ID = \"1500520000004763\";\nconst HOMELYO_CHAT_CHANNEL_ID = \"1ampw4t88mv-432\"; // Dedicated '#LinkTree' channel in Homelyo Workspace (separate from Sara's 1ampw4t88mv-92)\n\n// Helper: Classify whether a message belongs to Homelyo or Wealthyo\nfunction classifyWorkspace(profile, explicitBrand, text) {\n  const p = (profile || '').toLowerCase();\n  const b = (explicitBrand || '').toLowerCase();\n  const t = (text || '').toLowerCase();\n\n  const homelyoKeywords = ['homelyo', 'apartment', 'room', 'ke1', 'ke2', 'ke3', 'ke4', 'berlin', 'lichtenrade', 'lichtenrader', 'tenant', 'rent', 'mietvertrag', 'anmeldung', 'kaution', 'deposit', 'move-in', 'move in', 'heating', 'wifi', 'key', 'flat'];\n  const wealthyoKeywords = ['wealthyo', 'finance', 'portfolio', 'net worth', 'fd', 'fixed deposit', 'gold', 'sgb', 'locker', 'mutual fund', 'demat', 'cas', 'insurance', 'epf', 'ppf', 'nps', 'tax', 'waitlist', 'rupee', 'inr', 'sheets'];\n\n  const hasHomelyoKw = homelyoKeywords.some(k => t.includes(k));\n  const hasWealthyoKw = wealthyoKeywords.some(k => t.includes(k));\n\n  // Content override if someone explicitly writes about one brand on a general profile\n  if (hasHomelyoKw && !hasWealthyoKw) return 'homelyo';\n  if (hasWealthyoKw && !hasHomelyoKw) return 'wealthyo';\n\n  if (b === 'homelyo' || b === 'wealthyo') return b;\n  if (p.includes('lichten') || p.includes('homelyo')) return 'homelyo';\n  if (p.includes('wealthyo')) return 'wealthyo';\n\n  return 'wealthyo';\n}\n\n// Helper: Dispatch message to the target ClickUp Workspace & Channel\nasync function dispatchToClickUp(ctx, item) {\n  const target = classifyWorkspace(item.profile, item.brand, item.message);\n  const timestamp = item.created_at || new Date().toISOString();\n  const senderLabel = item.sender_name || item.sender_handle || 'Linktree Visitor';\n  const contactLabel = item.sender_contact ? ` (${item.sender_contact})` : '';\n  const profileUrl = `https://linktr.ee/${item.profile || 'wealthyo_official'}`;\n\n  if (target === 'homelyo') {\n    const chatMarkdown =\n      `\ud83c\udf32 **[LINKTREE MESSAGE \u2014 @${item.profile || 'lichtenrder_damm_80'}]**\\n\\n` +\n      `\u2022 **From:** ${senderLabel}${contactLabel}\\n` +\n      `\u2022 **Profile:** ${profileUrl}\\n` +\n      `\u2022 **Source:** ${item.source || 'Linktree Direct'}\\n` +\n      `\u2022 **Time:** \\`${timestamp}\\`\\n\\n` +\n      `> ${item.message}`;\n\n    const res = await ctx.helpers.httpRequest({\n      method: 'POST',\n      url: `https://api.clickup.com/api/v3/workspaces/${HOMELYO_WORKSPACE_ID}/chat/channels/${HOMELYO_CHAT_CHANNEL_ID}/messages`,\n      headers: {\n        'Authorization': HOMELYO_CLICKUP_TOKEN,\n        'Content-Type': 'application/json'\n      },\n      body: JSON.stringify({\n        type: 'message',\n        content: chatMarkdown\n      }),\n      json: true\n    });\n\n    return {\n      ok: true,\n      routed_workspace: 'Homelyo',\n      workspace_id: HOMELYO_WORKSPACE_ID,\n      channel_id: HOMELYO_CHAT_CHANNEL_ID,\n      channel_url: `https://app.clickup.com/${HOMELYO_WORKSPACE_ID}/chat/r/${HOMELYO_CHAT_CHANNEL_ID}`,\n      response: res\n    };\n  } else {\n    const chatMarkdown =\n      `\ud83c\udf32 **[LINKTREE MESSAGE \u2014 @${item.profile || 'wealthyo_official'}]**\\n\\n` +\n      `\u2022 **From:** ${senderLabel}${contactLabel}\\n` +\n      `\u2022 **Profile:** ${profileUrl}\\n` +\n      `\u2022 **Source:** ${item.source || 'Linktree Direct'}\\n` +\n      `\u2022 **Time:** \\`${timestamp}\\`\\n\\n` +\n      `\ud83d\udcac **Message:**\\n${item.message}`;\n\n    // 1. Post to Dedicated Wealthyo '#LinkTree' Chat Channel (2kxv3uye-2412)\n    const chatRes = await ctx.helpers.httpRequest({\n      method: 'POST',\n      url: `https://api.clickup.com/api/v3/workspaces/${WEALTHYO_WORKSPACE_ID}/chat/channels/${WEALTHYO_LINKTREE_CHANNEL_ID}/messages`,\n      headers: {\n        'Authorization': WEALTHYO_CLICKUP_TOKEN,\n        'Content-Type': 'application/json'\n      },\n      body: JSON.stringify({\n        type: 'message',\n        content: chatMarkdown\n      }),\n      json: true\n    });\n\n    // 2. Create tracking task in Support Tickets List (901222368598)\n    const taskRes = await ctx.helpers.httpRequest({\n      method: 'POST',\n      url: `https://api.clickup.com/api/v2/list/${WEALTHYO_SUPPORT_LIST_ID}/task`,\n      headers: {\n        'Authorization': WEALTHYO_CLICKUP_TOKEN,\n        'Content-Type': 'application/json'\n      },\n      body: JSON.stringify({\n        name: `\ud83c\udf32 [Linktree Message] ${senderLabel}: ${item.message.slice(0, 60)}`,\n        description: chatMarkdown,\n        status: 'to do',\n        priority: 2,\n        tags: ['linktree', 'inbound-message', 'wealthyo'],\n        notify_all: true\n      }),\n      json: true\n    }).catch(() => null);\n\n    return {\n      ok: true,\n      routed_workspace: 'Wealthyo',\n      workspace_id: WEALTHYO_WORKSPACE_ID,\n      channel_name: '#LinkTree',\n      channel_id: WEALTHYO_LINKTREE_CHANNEL_ID,\n      channel_url: `https://app.clickup.com/${WEALTHYO_WORKSPACE_ID}/chat/r/${WEALTHYO_LINKTREE_CHANNEL_ID}`,\n      task_id: taskRes ? taskRes.id : null,\n      response: chatRes\n    };\n  }\n}\n\n// Check if invoked via Webhook POST\nconst inputData = $input.first().json || {};\nconst webhookBody = inputData.body;\n\nif (webhookBody && (webhookBody.message || webhookBody.text)) {\n  const msgText = String(webhookBody.message || webhookBody.text || '').trim();\n  const profile = String(webhookBody.profile || webhookBody.username || 'wealthyo_official').replace(/^@/, '');\n  const brand = String(webhookBody.brand || webhookBody.workspace || '');\n  const senderName = String(webhookBody.sender_name || webhookBody.name || 'Linktree Visitor');\n  const senderContact = String(webhookBody.sender_contact || webhookBody.email || webhookBody.phone || '');\n\n  const dispatchResult = await dispatchToClickUp(this, {\n    profile,\n    brand,\n    sender_name: senderName,\n    sender_contact: senderContact,\n    message: msgText,\n    source: 'Linktree Direct Message Webhook'\n  });\n\n  return [{ json: dispatchResult }];\n}\n\n// Otherwise: Invoked by 5-Minute Schedule Trigger -> Poll Linktree MCP get_conversations & get_messages\nlet refreshToken = staticData.linktree_refresh_token || \"eyJhbGciOiJSUzI1NiIsImtpZCI6IlNLMzZKOTk3Z0lxajFBcXdZeXhaY003c01IT2VlIiwidHlwIjoiSldUIn0.eyJhbXIiOlsib2F1dGgiXSwiYXVkIjpbIlVETXlRVU5XY0hWa2F6aE5UbVowYlhCbU1VeFNNWEJYTldzNGN6cFVVRUV6VEVscU1rd3lZa3hMWTNCQ01rZzJOMkl3WlhrNFdGVmpNWGNqIiwiUDMyQUNWcHVkazhNTmZ0bXBmMUxSMXBXNWs4cyIsImh0dHBzOi8vbGlua3RyLmVlL2FwaSJdLCJhenAiOiJVRE15UVVOV2NIVmthemhOVG1aMGJYQm1NVXhTTVhCWE5XczRjenBVVUVFelRFbHFNa3d5WWt4TFkzQkNNa2cyTjJJd1pYazRXRlZqTVhjaiIsImRjaSI6IjNMSWpXejllN1VnSVN1d0dBUndUcVZKRTVoSyIsImRjbCI6WyJodHRwczovL2xpbmt0ci5lZS9wcmV2aW91c19sb2dpbl9hdCIsImh0dHBzOi8vbGlua3RyLmVlL3Nlc3Npb25faWQiLCJodHRwczovL2xpbmt0ci5lZS91dWlkIiwiaHR0cHM6Ly9saW5rdHIuZWUvZXhwbGljaXRfbG9naW5fYXQiLCJodHRwczovL2xpbmt0ci5lZS9pbml0aWFsX21hcmtldGluZ19vcHRfaW4iLCJodHRwczovL2xpbmt0ci5lZS9sb2dpbl9tZXRob2QiXSwiZHYiOjEsImVtYWlsIjoia3lsYXNocHJpeWFAZ21haWwuY29tIiwiZW1haWxfdmVyaWZpZWQiOnRydWUsImV4cCI6MjEwODY4MTMxMCwiZnRpIjoiSjNMSWpXeWNkOTJTTEd6MGcxNEdkdlVSSjg1RyIsImh0dHBzOi8vbGlua3RyLmVlL2V4cGxpY2l0X2xvZ2luX2F0IjoxNzkzMTQ4NTA4LCJodHRwczovL2xpbmt0ci5lZS9pbml0aWFsX21hcmtldGluZ19vcHRfaW4iOiIiLCJodHRwczovL2xpbmt0ci5lZS9sb2dpbl9tZXRob2QiOiIiLCJodHRwczovL2xpbmt0ci5lZS9wcmV2aW91c19sb2dpbl9hdCI6MTc5MzE0NDA5MSwiaHR0cHM6Ly9saW5rdHIuZWUvc2Vzc2lvbl9pZCI6IiIsImh0dHBzOi8vbGlua3RyLmVlL3V1aWQiOiI4NDMxMjlmNy0wYWUzLTQxNjMtYTc4OC1jYmQxMmMzNWFkYTQiLCJpYXQiOjE3OTMxNDk5ODcsImlzcyI6Imh0dHBzOi8vY2lhbS5saW5rdHIuZWUvdjEvYXBwcy9hZ2VudGljL1AzMkFDVnB1ZGs4TU5mdG1wZjFMUjFwVzVrOHMvTVMzQzY0dE1qNVRybDVLdW5ESlZ1ZEdJTUFlR0IiLCJqdGkiOiJKM0xJbVdTNnd0M2o2d3NNQTVmbzdoVkI0S2YwIiwic3ViIjoiVTM0Y3FMSUlxTG9FR096eXlQQWRBVWFYRnpHYyIsInRva2VuX3R5cGUiOiJyZWZyZXNoX3Rva2VuIn0.Odp5gruNavDet63lGsYdEinsCvpyhaez4DtZGg2MgIPhBZAjrxrpYmPLrEvPlPLrQC8jIT3dznWDuJqooBZpgtM7JnnT14bX6HM4sdfn-PY2vHRfsqr_UzBJAqAczVceZjfbHIWT-FNIbPICuAhX5HFqSvJfly32YoFVzQTNpwb4pzCNu2GTy0KhPkEDPrAnNpaxsnvXPpojM-9CXZPe6fX5SIKIj_BHUVn49reyrKnTsrDQa1VlaqjpSlrThckURdr3hcTHuNwl-2D8JDnMXumzxbn1FMPbYfXPGlq87w4RSS7KkE2P-VK7btUzwYFAmsm5rGSQMCuY2BysnXwT0g\";\nlet accessToken = staticData.linktree_access_token || \"eyJhbGciOiJSUzI1NiIsImtpZCI6IlNLMzZKOTk3Z0lxajFBcXdZeXhaY003c01IT2VlIiwidHlwIjoiSldUIn0.eyJhbXIiOlsib2F1dGgiXSwiYXVkIjpbIlVETXlRVU5XY0hWa2F6aE5UbVowYlhCbU1VeFNNWEJYTldzNGN6cFVVRUV6VEVscU1rd3lZa3hMWTNCQ01rZzJOMkl3WlhrNFdGVmpNWGNqIiwiUDMyQUNWcHVkazhNTmZ0bXBmMUxSMXBXNWs4cyIsImh0dHBzOi8vbGlua3RyLmVlL2FwaSJdLCJhenAiOiJVRE15UVVOV2NIVmthemhOVG1aMGJYQm1NVXhTTVhCWE5XczRjenBVVUVFelRFbHFNa3d5WWt4TFkzQkNNa2cyTjJJd1pYazRXRlZqTVhjaiIsImRjaSI6IjNMSWpXejllN1VnSVN1d0dBUndUcVZKRTVoSyIsImVtYWlsIjoia3lsYXNocHJpeWFAZ21haWwuY29tIiwiZW1haWxfdmVyaWZpZWQiOnRydWUsImV4cCI6MTc5MzE1MzU4NywiaHR0cHM6Ly9saW5rdHIuZWUvZXhwbGljaXRfbG9naW5fYXQiOjE3OTMxNDg1MDgsImh0dHBzOi8vbGlua3RyLmVlL2luaXRpYWxfbWFya2V0aW5nX29wdF9pbiI6IiIsImh0dHBzOi8vbGlua3RyLmVlL2xvZ2luX21ldGhvZCI6IiIsImh0dHBzOi8vbGlua3RyLmVlL3ByZXZpb3VzX2xvZ2luX2F0IjoxNzkzMTQ0MDkxLCJodHRwczovL2xpbmt0ci5lZS9zZXNzaW9uX2lkIjoiIiwiaHR0cHM6Ly9saW5rdHIuZWUvdXVpZCI6Ijg0MzEyOWY3LTBhZTMtNDE2My1hNzg4LWNiZDEyYzM1YWRhNCIsImlhdCI6MTc5MzE0OTk4NywiaXNzIjoiaHR0cHM6Ly9jaWFtLmxpbmt0ci5lZS92MS9hcHBzL2FnZW50aWMvUDMyQUNWcHVkazhNTmZ0bXBmMUxSMXBXNWs4cy9NUzNDNjR0TWo1VHJsNUt1bkRKVnVkR0lNQWVHQiIsInJleHAiOiIyMDM2LTEwLTI3VDAxOjEzOjA3WiIsInN1YiI6IlUzNGNxTElJcUxvRUdPenl5UEFkQVVhWEZ6R2MiLCJ0b2tlbl90eXBlIjoiYWNjZXNzX3Rva2VuIn0.eMly_F6upNHhmjlaacG7bRqm6Hn8ziM2KhhRrOccrtHrsO0XFMZN-9r-UDXn-WmvSmPzspzUURxCzAmvemluWfSyuWR16PjQnoLKVpioJJZQf1FhAy2cDKYX_xepigbouYqIT_VnLsXQ2YxnaObTSivYv_05Dh1dKFcxikNkaQUegyeODLEROwBMQ3aEDHDqfCPLYm49Ey6J9Z9qYv7pzUIdX1z0P0zXoUisAPpmvtLzpBt1pV_bLg7XPDCamNvhDZ2jVqH9m2o_giTfTGSEJKQJgz4RRcCRioxpO3csbE9Z0wuDTsigO4vZ5-KoC0OcPRDB-TYyBdbKPo2dI9wybg\";\nlet obtainedAt = staticData.linktree_obtained_at || 1793149987;\n\nconst nowSec = Math.floor(Date.now() / 1000);\nif (!accessToken || (nowSec - obtainedAt) > 2400) {\n  try {\n    const bodyStr = \"grant_type=refresh_token&client_id=\" + encodeURIComponent(CLIENT_ID) + \"&refresh_token=\" + encodeURIComponent(refreshToken);\n    const tokenResp = await this.helpers.httpRequest({\n      method: 'POST',\n      url: TOKEN_ENDPOINT,\n      headers: {\n        'Content-Type': 'application/x-www-form-urlencoded',\n        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'\n      },\n      body: bodyStr,\n      json: true\n    });\n    if (tokenResp && tokenResp.access_token) {\n      accessToken = tokenResp.access_token;\n      if (tokenResp.refresh_token) refreshToken = tokenResp.refresh_token;\n      obtainedAt = nowSec;\n      staticData.linktree_access_token = accessToken;\n      staticData.linktree_refresh_token = refreshToken;\n      staticData.linktree_obtained_at = obtainedAt;\n    }\n  } catch (err) {}\n}\n\nasync function callMcpTool(ctx, toolName, args) {\n  const payload = {\n    jsonrpc: \"2.0\",\n    id: Date.now(),\n    method: \"tools/call\",\n    params: { name: toolName, arguments: args }\n  };\n  const raw = await ctx.helpers.httpRequest({\n    method: 'POST',\n    url: MCP_ENDPOINT,\n    headers: {\n      'Authorization': 'Bearer ' + accessToken,\n      'Content-Type': 'application/json',\n      'Accept': 'application/json, text/event-stream',\n      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'\n    },\n    body: JSON.stringify(payload),\n    returnFullResponse: false\n  });\n  const str = typeof raw === 'string' ? raw : JSON.stringify(raw);\n  for (const line of str.split('\\n')) {\n    if (line.startsWith('data: ')) {\n      const parsed = JSON.parse(line.slice(6));\n      const content = parsed?.result?.content || [];\n      if (content.length > 0 && content[0].type === 'text') {\n        try { return JSON.parse(content[0].text); } catch { return content[0].text; }\n      }\n      return parsed?.result;\n    }\n  }\n  return null;\n}\n\nconst processedIds = staticData.processed_msg_ids || {};\nconst profilesToPoll = [\"lichtenrder_damm_80\", \"wealthyo_official\", \"kylashna\"];\nconst dispatched = [];\n\nfor (const username of profilesToPoll) {\n  try {\n    const convData = await callMcpTool(this, \"get_conversations\", { username, limit: 15 });\n    if (!convData || !Array.isArray(convData.conversations)) continue;\n\n    for (const conv of convData.conversations) {\n      const convId = conv.conversationId || conv.id;\n      if (!convId) continue;\n\n      const msgData = await callMcpTool(this, \"get_messages\", { username, conversationId: String(convId), limit: 20 });\n      const messages = (msgData && Array.isArray(msgData.messages)) ? msgData.messages : [];\n\n      for (const m of messages) {\n        const msgId = String(m.id || m.messageId || `${convId}_${m.createdAt || m.timestamp}`);\n        if (processedIds[msgId]) continue;\n\n        // Only forward follower/visitor messages (skip creator's own outbound replies)\n        const isCreator = m.sender === 'CREATOR' || m.isCreator === true || m.direction === 'OUTBOUND';\n        if (!isCreator && (m.text || m.message)) {\n          const res = await dispatchToClickUp(this, {\n            profile: username,\n            brand: username === 'wealthyo_official' ? 'wealthyo' : (username.includes('lichten') ? 'homelyo' : ''),\n            sender_name: conv.participantName || conv.followerName || conv.username || 'Linktree Follower',\n            sender_contact: conv.participantHandle || '',\n            message: m.text || m.message,\n            created_at: m.createdAt || new Date().toISOString(),\n            source: 'Linktree Native Inbox (MCP)'\n          });\n          dispatched.push({ msgId, username, ...res });\n        }\n        processedIds[msgId] = true;\n      }\n    }\n  } catch (e) {}\n}\n\nstaticData.processed_msg_ids = processedIds;\nreturn [{\n  json: {\n    ok: true,\n    mode: \"scheduled_mcp_poll\",\n    polled_profiles: profilesToPoll,\n    dispatched_count: dispatched.length,\n    dispatched\n  }\n}];\n"
+      }
+    },
+    {
+      "id": "respond-post-webhook",
+      "name": "Respond to Webhook (JSON)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        380
+      ],
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "code-render-portal-html",
+      "name": "Build Direct Message Portal HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        580
+      ],
+      "parameters": {
+        "jsCode": "// Render mobile-first Linktree Direct Message Portal (GET /webhook/linktree-message)\nconst query = $input.first().json.query || {};\nconst profile = (query.profile || query.username || 'wealthyo_official').toLowerCase();\nconst isHomelyoDefault = profile.includes('lichten') || profile.includes('homelyo');\nconst defaultBrand = query.brand ? query.brand.toLowerCase() : (isHomelyoDefault ? 'homelyo' : 'wealthyo');\n\nconst html = `<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>Send a Message \u2014 ${defaultBrand === 'homelyo' ? 'Homelyo Resident Concierge' : 'Wealthyo Private Wealth OS'}</title>\n  <style>\n    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }\n    body { background: #070A12; color: #F8FAFC; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }\n    .card { width: 100%; max-width: 460px; background: #0F172A; border: 1px solid #1E293B; border-radius: 20px; padding: 28px; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }\n    .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px; border-radius: 999px; background: rgba(16, 185, 129, 0.15); color: #34D399; margin-bottom: 12px; }\n    h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; color: #FFFFFF; }\n    p.sub { font-size: 14px; color: #94A3B8; margin-bottom: 20px; line-height: 1.5; }\n    label { display: block; font-size: 13px; font-weight: 600; color: #CBD5E1; margin-bottom: 6px; margin-top: 14px; }\n    input, select, textarea { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #334155; background: #090D16; color: #F8FAFC; font-size: 14px; outline: none; transition: border 0.2s; }\n    input:focus, select:focus, textarea:focus { border-color: #10B981; }\n    textarea { min-height: 110px; resize: vertical; }\n    button { width: 100%; margin-top: 22px; padding: 14px; border: none; border-radius: 12px; background: linear-gradient(135deg, #10B981, #059669); color: #052E16; font-weight: 700; font-size: 15px; cursor: pointer; transition: opacity 0.2s; }\n    button:hover { opacity: 0.92; }\n    .status { margin-top: 16px; font-size: 14px; text-align: center; display: none; padding: 12px; border-radius: 10px; }\n    .status.ok { display: block; background: rgba(16, 185, 129, 0.15); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.3); }\n    .status.err { display: block; background: rgba(239, 68, 68, 0.15); color: #F87171; border: 1px solid rgba(239, 68, 68, 0.3); }\n  </style>\n</head>\n<body>\n  <div class=\"card\">\n    <span class=\"badge\">\ud83c\udf32 Linktree Direct Channel (@${profile})</span>\n    <h1>Send Us a Direct Message</h1>\n    <p class=\"sub\">Your message is routed straight to our live ClickUp team channel for an immediate response.</p>\n    <form id=\"msgForm\">\n      <label>Topic / Workspace</label>\n      <select id=\"brand\" name=\"brand\">\n        <option value=\"wealthyo\" ${defaultBrand === 'wealthyo' ? 'selected' : ''}>\ud83c\uddee\ud83c\uddf3 Wealthyo \u2014 Personal Finance & Private Vault</option>\n        <option value=\"homelyo\" ${defaultBrand === 'homelyo' ? 'selected' : ''}>\ud83c\udfe0 Homelyo \u2014 Berlin Apartments & Resident Support</option>\n      </select>\n      <label>Your Name *</label>\n      <input type=\"text\" id=\"sender_name\" required placeholder=\"e.g. Rahul Sharma / Alex M\u00fcller\" />\n      <label>Email or WhatsApp / Phone *</label>\n      <input type=\"text\" id=\"sender_contact\" required placeholder=\"name@example.com or +49 / +91...\" />\n      <label>Your Message *</label>\n      <textarea id=\"message\" required placeholder=\"How can we help you today?\"></textarea>\n      <button type=\"submit\" id=\"submitBtn\">\ud83d\udcac Send Message to Team</button>\n      <div id=\"statusBox\" class=\"status\"></div>\n    </form>\n  </div>\n  <script>\n    const form = document.getElementById('msgForm');\n    const btn = document.getElementById('submitBtn');\n    const statusBox = document.getElementById('statusBox');\n    form.addEventListener('submit', async (e) => {\n      e.preventDefault();\n      btn.disabled = true;\n      btn.textContent = 'Sending...';\n      statusBox.className = 'status';\n      try {\n        const res = await fetch('/webhook/linktree-message', {\n          method: 'POST',\n          headers: { 'Content-Type': 'application/json' },\n          body: JSON.stringify({\n            profile: \"${profile}\",\n            brand: document.getElementById('brand').value,\n            sender_name: document.getElementById('sender_name').value,\n            sender_contact: document.getElementById('sender_contact').value,\n            message: document.getElementById('message').value\n          })\n        });\n        const data = await res.json();\n        if (res.ok && data.ok) {\n          statusBox.textContent = '\u2705 Message delivered to ' + (data.routed_workspace || 'team') + ' ClickUp channel! We will reply shortly.';\n          statusBox.className = 'status ok';\n          form.reset();\n        } else {\n          throw new Error(data.error || 'Failed to send');\n        }\n      } catch (err) {\n        statusBox.textContent = '\u274c Error: ' + err.message;\n        statusBox.className = 'status err';\n      } finally {\n        btn.disabled = false;\n        btn.textContent = '\ud83d\udcac Send Message to Team';\n      }\n    });\n  </script>\n</body>\n</html>`;\n\nreturn [{ json: { html } }];\n"
+      }
+    },
+    {
+      "id": "respond-get-portal-html",
+      "name": "Respond with Portal HTML",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        580
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Direct Linktree Message (POST)": {
+      "main": [
+        [
+          {
+            "node": "Linktree MCP Poller & ClickUp Multi-Workspace Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Linktree MCP Poller & ClickUp Multi-Workspace Router": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook (JSON)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Direct Linktree Message Form (GET)": {
+      "main": [
+        [
+          {
+            "node": "Build Direct Message Portal HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Direct Message Portal HTML": {
+      "main": [
+        [
+          {
+            "node": "Respond with Portal HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule: Poll Linktree MCP Inbox (Every 30m)": {
+      "main": [
+        [
+          {
+            "node": "Linktree MCP Poller & ClickUp Multi-Workspace Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "ykngoIBwQiq2aZ8a"
+  },
+  "staticData": {
+    "node:Schedule: Poll Linktree MCP Inbox (Every 5m)": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    },
+    "global": {
+      "processed_msg_ids": {}
+    }
+  },
+  "pinData": null,
+  "meta": null,
+  "tags": [],
+  "activeVersion": {
+    "versionId": "2f78caf3-6862-4ca2-aac4-ffbb3d28fb5a",
+    "workflowId": "eiNHE1wO5BJZUl1S",
+    "nodes": [
+      {
+        "id": "schedule-poll-linktree",
+        "name": "Schedule: Poll Linktree MCP Inbox (Every 5m)",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          220,
+          180
+        ],
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "minutes",
+                "minutesInterval": 5
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "webhook-post-linktree-msg",
+        "name": "Webhook: Direct Linktree Message (POST)",
+        "webhookId": "linktree-message-post",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [
+          220,
+          380
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "linktree-message",
+          "responseMode": "responseNode",
+          "options": {}
+        }
+      },
+      {
+        "id": "webhook-get-linktree-form",
+        "name": "Webhook: Direct Linktree Message Form (GET)",
+        "webhookId": "linktree-portal-get",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [
+          220,
+          580
+        ],
+        "parameters": {
+          "httpMethod": "GET",
+          "path": "linktree-portal",
+          "responseMode": "responseNode",
+          "options": {}
+        }
+      },
+      {
+        "id": "code-route-linktree-msg",
+        "name": "Linktree MCP Poller & ClickUp Multi-Workspace Router",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          560,
+          280
+        ],
+        "parameters": {
+          "jsCode": "// Unified Linktree Inbox Poller & Direct Webhook Router -> Wealthyo vs Homelyo ClickUp Workspaces\nconst staticData = $getWorkflowStaticData('global');\n\nconst CLIENT_ID = \"UDMyQUNWcHVkazhNTmZ0bXBmMUxSMXBXNWs4czpUUEEzTElqMkwyYkxLY3BCMkg2N2IwZXk4WFVjMXcj\";\nconst TOKEN_ENDPOINT = \"https://ciam.linktr.ee/oauth2/v1/apps/agentic/P32ACVpudk8MNftmpf1LR1pW5k8s/MS3C64tMj5Trl5KunDJVudGIMAeGB/token\";\nconst MCP_ENDPOINT = \"https://mcp.linktr.ee/mcp\";\n\nconst WEALTHYO_CLICKUP_TOKEN = \"pk_308598557_9CP65EANIWJ0XHF9NUOFGMFUDCAMPPM5\";\nconst WEALTHYO_WORKSPACE_ID = \"90122087374\";\nconst WEALTHYO_LINKTREE_CHANNEL_ID = \"2kxv3uye-2412\"; // Dedicated '#LinkTree' channel in Wealthyo Workspace\nconst WEALTHYO_SUPPORT_LIST_ID = \"901222368598\"; // Support Tickets list\n\nconst HOMELYO_CLICKUP_TOKEN = \"pk_314452952_6STD829UQJXD0ROPHUVS41YXEPHXUIE2\";\nconst HOMELYO_WORKSPACE_ID = \"1500520000004763\";\nconst HOMELYO_CHAT_CHANNEL_ID = \"1ampw4t88mv-432\"; // Dedicated '#LinkTree' channel in Homelyo Workspace (separate from Sara's 1ampw4t88mv-92)\n\n// Helper: Classify whether a message belongs to Homelyo or Wealthyo\nfunction classifyWorkspace(profile, explicitBrand, text) {\n  const p = (profile || '').toLowerCase();\n  const b = (explicitBrand || '').toLowerCase();\n  const t = (text || '').toLowerCase();\n\n  const homelyoKeywords = ['homelyo', 'apartment', 'room', 'ke1', 'ke2', 'ke3', 'ke4', 'berlin', 'lichtenrade', 'lichtenrader', 'tenant', 'rent', 'mietvertrag', 'anmeldung', 'kaution', 'deposit', 'move-in', 'move in', 'heating', 'wifi', 'key', 'flat'];\n  const wealthyoKeywords = ['wealthyo', 'finance', 'portfolio', 'net worth', 'fd', 'fixed deposit', 'gold', 'sgb', 'locker', 'mutual fund', 'demat', 'cas', 'insurance', 'epf', 'ppf', 'nps', 'tax', 'waitlist', 'rupee', 'inr', 'sheets'];\n\n  const hasHomelyoKw = homelyoKeywords.some(k => t.includes(k));\n  const hasWealthyoKw = wealthyoKeywords.some(k => t.includes(k));\n\n  // Content override if someone explicitly writes about one brand on a general profile\n  if (hasHomelyoKw && !hasWealthyoKw) return 'homelyo';\n  if (hasWealthyoKw && !hasHomelyoKw) return 'wealthyo';\n\n  if (b === 'homelyo' || b === 'wealthyo') return b;\n  if (p.includes('lichten') || p.includes('homelyo')) return 'homelyo';\n  if (p.includes('wealthyo')) return 'wealthyo';\n\n  return 'wealthyo';\n}\n\n// Helper: Dispatch message to the target ClickUp Workspace & Channel\nasync function dispatchToClickUp(ctx, item) {\n  const target = classifyWorkspace(item.profile, item.brand, item.message);\n  const timestamp = item.created_at || new Date().toISOString();\n  const senderLabel = item.sender_name || item.sender_handle || 'Linktree Visitor';\n  const contactLabel = item.sender_contact ? ` (${item.sender_contact})` : '';\n  const profileUrl = `https://linktr.ee/${item.profile || 'wealthyo_official'}`;\n\n  if (target === 'homelyo') {\n    const chatMarkdown =\n      `\ud83c\udf32 **[LINKTREE MESSAGE \u2014 @${item.profile || 'lichtenrder_damm_80'}]**\\n\\n` +\n      `\u2022 **From:** ${senderLabel}${contactLabel}\\n` +\n      `\u2022 **Profile:** ${profileUrl}\\n` +\n      `\u2022 **Source:** ${item.source || 'Linktree Direct'}\\n` +\n      `\u2022 **Time:** \\`${timestamp}\\`\\n\\n` +\n      `> ${item.message}`;\n\n    const res = await ctx.helpers.httpRequest({\n      method: 'POST',\n      url: `https://api.clickup.com/api/v3/workspaces/${HOMELYO_WORKSPACE_ID}/chat/channels/${HOMELYO_CHAT_CHANNEL_ID}/messages`,\n      headers: {\n        'Authorization': HOMELYO_CLICKUP_TOKEN,\n        'Content-Type': 'application/json'\n      },\n      body: JSON.stringify({\n        type: 'message',\n        content: chatMarkdown\n      }),\n      json: true\n    });\n\n    return {\n      ok: true,\n      routed_workspace: 'Homelyo',\n      workspace_id: HOMELYO_WORKSPACE_ID,\n      channel_id: HOMELYO_CHAT_CHANNEL_ID,\n      channel_url: `https://app.clickup.com/${HOMELYO_WORKSPACE_ID}/chat/r/${HOMELYO_CHAT_CHANNEL_ID}`,\n      response: res\n    };\n  } else {\n    const chatMarkdown =\n      `\ud83c\udf32 **[LINKTREE MESSAGE \u2014 @${item.profile || 'wealthyo_official'}]**\\n\\n` +\n      `\u2022 **From:** ${senderLabel}${contactLabel}\\n` +\n      `\u2022 **Profile:** ${profileUrl}\\n` +\n      `\u2022 **Source:** ${item.source || 'Linktree Direct'}\\n` +\n      `\u2022 **Time:** \\`${timestamp}\\`\\n\\n` +\n      `\ud83d\udcac **Message:**\\n${item.message}`;\n\n    // 1. Post to Dedicated Wealthyo '#LinkTree' Chat Channel (2kxv3uye-2412)\n    const chatRes = await ctx.helpers.httpRequest({\n      method: 'POST',\n      url: `https://api.clickup.com/api/v3/workspaces/${WEALTHYO_WORKSPACE_ID}/chat/channels/${WEALTHYO_LINKTREE_CHANNEL_ID}/messages`,\n      headers: {\n        'Authorization': WEALTHYO_CLICKUP_TOKEN,\n        'Content-Type': 'application/json'\n      },\n      body: JSON.stringify({\n        type: 'message',\n        content: chatMarkdown\n      }),\n      json: true\n    });\n\n    // 2. Create tracking task in Support Tickets List (901222368598)\n    const taskRes = await ctx.helpers.httpRequest({\n      method: 'POST',\n      url: `https://api.clickup.com/api/v2/list/${WEALTHYO_SUPPORT_LIST_ID}/task`,\n      headers: {\n        'Authorization': WEALTHYO_CLICKUP_TOKEN,\n        'Content-Type': 'application/json'\n      },\n      body: JSON.stringify({\n        name: `\ud83c\udf32 [Linktree Message] ${senderLabel}: ${item.message.slice(0, 60)}`,\n        description: chatMarkdown,\n        status: 'to do',\n        priority: 2,\n        tags: ['linktree', 'inbound-message', 'wealthyo'],\n        notify_all: true\n      }),\n      json: true\n    }).catch(() => null);\n\n    return {\n      ok: true,\n      routed_workspace: 'Wealthyo',\n      workspace_id: WEALTHYO_WORKSPACE_ID,\n      channel_name: '#LinkTree',\n      channel_id: WEALTHYO_LINKTREE_CHANNEL_ID,\n      channel_url: `https://app.clickup.com/${WEALTHYO_WORKSPACE_ID}/chat/r/${WEALTHYO_LINKTREE_CHANNEL_ID}`,\n      task_id: taskRes ? taskRes.id : null,\n      response: chatRes\n    };\n  }\n}\n\n// Check if invoked via Webhook POST\nconst inputData = $input.first().json || {};\nconst webhookBody = inputData.body;\n\nif (webhookBody && (webhookBody.message || webhookBody.text)) {\n  const msgText = String(webhookBody.message || webhookBody.text || '').trim();\n  const profile = String(webhookBody.profile || webhookBody.username || 'wealthyo_official').replace(/^@/, '');\n  const brand = String(webhookBody.brand || webhookBody.workspace || '');\n  const senderName = String(webhookBody.sender_name || webhookBody.name || 'Linktree Visitor');\n  const senderContact = String(webhookBody.sender_contact || webhookBody.email || webhookBody.phone || '');\n\n  const dispatchResult = await dispatchToClickUp(this, {\n    profile,\n    brand,\n    sender_name: senderName,\n    sender_contact: senderContact,\n    message: msgText,\n    source: 'Linktree Direct Message Webhook'\n  });\n\n  return [{ json: dispatchResult }];\n}\n\n// Otherwise: Invoked by 5-Minute Schedule Trigger -> Poll Linktree MCP get_conversations & get_messages\nlet refreshToken = staticData.linktree_refresh_token || \"eyJhbGciOiJSUzI1NiIsImtpZCI6IlNLMzZKOTk3Z0lxajFBcXdZeXhaY003c01IT2VlIiwidHlwIjoiSldUIn0.eyJhbXIiOlsib2F1dGgiXSwiYXVkIjpbIlVETXlRVU5XY0hWa2F6aE5UbVowYlhCbU1VeFNNWEJYTldzNGN6cFVVRUV6VEVscU1rd3lZa3hMWTNCQ01rZzJOMkl3WlhrNFdGVmpNWGNqIiwiUDMyQUNWcHVkazhNTmZ0bXBmMUxSMXBXNWs4cyIsImh0dHBzOi8vbGlua3RyLmVlL2FwaSJdLCJhenAiOiJVRE15UVVOV2NIVmthemhOVG1aMGJYQm1NVXhTTVhCWE5XczRjenBVVUVFelRFbHFNa3d5WWt4TFkzQkNNa2cyTjJJd1pYazRXRlZqTVhjaiIsImRjaSI6IjNMSWpXejllN1VnSVN1d0dBUndUcVZKRTVoSyIsImRjbCI6WyJodHRwczovL2xpbmt0ci5lZS9wcmV2aW91c19sb2dpbl9hdCIsImh0dHBzOi8vbGlua3RyLmVlL3Nlc3Npb25faWQiLCJodHRwczovL2xpbmt0ci5lZS91dWlkIiwiaHR0cHM6Ly9saW5rdHIuZWUvZXhwbGljaXRfbG9naW5fYXQiLCJodHRwczovL2xpbmt0ci5lZS9pbml0aWFsX21hcmtldGluZ19vcHRfaW4iLCJodHRwczovL2xpbmt0ci5lZS9sb2dpbl9tZXRob2QiXSwiZHYiOjEsImVtYWlsIjoia3lsYXNocHJpeWFAZ21haWwuY29tIiwiZW1haWxfdmVyaWZpZWQiOnRydWUsImV4cCI6MjEwODY4MTMxMCwiZnRpIjoiSjNMSWpXeWNkOTJTTEd6MGcxNEdkdlVSSjg1RyIsImh0dHBzOi8vbGlua3RyLmVlL2V4cGxpY2l0X2xvZ2luX2F0IjoxNzkzMTQ4NTA4LCJodHRwczovL2xpbmt0ci5lZS9pbml0aWFsX21hcmtldGluZ19vcHRfaW4iOiIiLCJodHRwczovL2xpbmt0ci5lZS9sb2dpbl9tZXRob2QiOiIiLCJodHRwczovL2xpbmt0ci5lZS9wcmV2aW91c19sb2dpbl9hdCI6MTc5MzE0NDA5MSwiaHR0cHM6Ly9saW5rdHIuZWUvc2Vzc2lvbl9pZCI6IiIsImh0dHBzOi8vbGlua3RyLmVlL3V1aWQiOiI4NDMxMjlmNy0wYWUzLTQxNjMtYTc4OC1jYmQxMmMzNWFkYTQiLCJpYXQiOjE3OTMxNDk5ODcsImlzcyI6Imh0dHBzOi8vY2lhbS5saW5rdHIuZWUvdjEvYXBwcy9hZ2VudGljL1AzMkFDVnB1ZGs4TU5mdG1wZjFMUjFwVzVrOHMvTVMzQzY0dE1qNVRybDVLdW5ESlZ1ZEdJTUFlR0IiLCJqdGkiOiJKM0xJbVdTNnd0M2o2d3NNQTVmbzdoVkI0S2YwIiwic3ViIjoiVTM0Y3FMSUlxTG9FR096eXlQQWRBVWFYRnpHYyIsInRva2VuX3R5cGUiOiJyZWZyZXNoX3Rva2VuIn0.Odp5gruNavDet63lGsYdEinsCvpyhaez4DtZGg2MgIPhBZAjrxrpYmPLrEvPlPLrQC8jIT3dznWDuJqooBZpgtM7JnnT14bX6HM4sdfn-PY2vHRfsqr_UzBJAqAczVceZjfbHIWT-FNIbPICuAhX5HFqSvJfly32YoFVzQTNpwb4pzCNu2GTy0KhPkEDPrAnNpaxsnvXPpojM-9CXZPe6fX5SIKIj_BHUVn49reyrKnTsrDQa1VlaqjpSlrThckURdr3hcTHuNwl-2D8JDnMXumzxbn1FMPbYfXPGlq87w4RSS7KkE2P-VK7btUzwYFAmsm5rGSQMCuY2BysnXwT0g\";\nlet accessToken = staticData.linktree_access_token || \"eyJhbGciOiJSUzI1NiIsImtpZCI6IlNLMzZKOTk3Z0lxajFBcXdZeXhaY003c01IT2VlIiwidHlwIjoiSldUIn0.eyJhbXIiOlsib2F1dGgiXSwiYXVkIjpbIlVETXlRVU5XY0hWa2F6aE5UbVowYlhCbU1VeFNNWEJYTldzNGN6cFVVRUV6VEVscU1rd3lZa3hMWTNCQ01rZzJOMkl3WlhrNFdGVmpNWGNqIiwiUDMyQUNWcHVkazhNTmZ0bXBmMUxSMXBXNWs4cyIsImh0dHBzOi8vbGlua3RyLmVlL2FwaSJdLCJhenAiOiJVRE15UVVOV2NIVmthemhOVG1aMGJYQm1NVXhTTVhCWE5XczRjenBVVUVFelRFbHFNa3d5WWt4TFkzQkNNa2cyTjJJd1pYazRXRlZqTVhjaiIsImRjaSI6IjNMSWpXejllN1VnSVN1d0dBUndUcVZKRTVoSyIsImVtYWlsIjoia3lsYXNocHJpeWFAZ21haWwuY29tIiwiZW1haWxfdmVyaWZpZWQiOnRydWUsImV4cCI6MTc5MzE1MzU4NywiaHR0cHM6Ly9saW5rdHIuZWUvZXhwbGljaXRfbG9naW5fYXQiOjE3OTMxNDg1MDgsImh0dHBzOi8vbGlua3RyLmVlL2luaXRpYWxfbWFya2V0aW5nX29wdF9pbiI6IiIsImh0dHBzOi8vbGlua3RyLmVlL2xvZ2luX21ldGhvZCI6IiIsImh0dHBzOi8vbGlua3RyLmVlL3ByZXZpb3VzX2xvZ2luX2F0IjoxNzkzMTQ0MDkxLCJodHRwczovL2xpbmt0ci5lZS9zZXNzaW9uX2lkIjoiIiwiaHR0cHM6Ly9saW5rdHIuZWUvdXVpZCI6Ijg0MzEyOWY3LTBhZTMtNDE2My1hNzg4LWNiZDEyYzM1YWRhNCIsImlhdCI6MTc5MzE0OTk4NywiaXNzIjoiaHR0cHM6Ly9jaWFtLmxpbmt0ci5lZS92MS9hcHBzL2FnZW50aWMvUDMyQUNWcHVkazhNTmZ0bXBmMUxSMXBXNWs4cy9NUzNDNjR0TWo1VHJsNUt1bkRKVnVkR0lNQWVHQiIsInJleHAiOiIyMDM2LTEwLTI3VDAxOjEzOjA3WiIsInN1YiI6IlUzNGNxTElJcUxvRUdPenl5UEFkQVVhWEZ6R2MiLCJ0b2tlbl90eXBlIjoiYWNjZXNzX3Rva2VuIn0.eMly_F6upNHhmjlaacG7bRqm6Hn8ziM2KhhRrOccrtHrsO0XFMZN-9r-UDXn-WmvSmPzspzUURxCzAmvemluWfSyuWR16PjQnoLKVpioJJZQf1FhAy2cDKYX_xepigbouYqIT_VnLsXQ2YxnaObTSivYv_05Dh1dKFcxikNkaQUegyeODLEROwBMQ3aEDHDqfCPLYm49Ey6J9Z9qYv7pzUIdX1z0P0zXoUisAPpmvtLzpBt1pV_bLg7XPDCamNvhDZ2jVqH9m2o_giTfTGSEJKQJgz4RRcCRioxpO3csbE9Z0wuDTsigO4vZ5-KoC0OcPRDB-TYyBdbKPo2dI9wybg\";\nlet obtainedAt = staticData.linktree_obtained_at || 1793149987;\n\nconst nowSec = Math.floor(Date.now() / 1000);\nif (!accessToken || (nowSec - obtainedAt) > 2400) {\n  try {\n    const bodyStr = \"grant_type=refresh_token&client_id=\" + encodeURIComponent(CLIENT_ID) + \"&refresh_token=\" + encodeURIComponent(refreshToken);\n    const tokenResp = await this.helpers.httpRequest({\n      method: 'POST',\n      url: TOKEN_ENDPOINT,\n      headers: {\n        'Content-Type': 'application/x-www-form-urlencoded',\n        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'\n      },\n      body: bodyStr,\n      json: true\n    });\n    if (tokenResp && tokenResp.access_token) {\n      accessToken = tokenResp.access_token;\n      if (tokenResp.refresh_token) refreshToken = tokenResp.refresh_token;\n      obtainedAt = nowSec;\n      staticData.linktree_access_token = accessToken;\n      staticData.linktree_refresh_token = refreshToken;\n      staticData.linktree_obtained_at = obtainedAt;\n    }\n  } catch (err) {}\n}\n\nasync function callMcpTool(ctx, toolName, args) {\n  const payload = {\n    jsonrpc: \"2.0\",\n    id: Date.now(),\n    method: \"tools/call\",\n    params: { name: toolName, arguments: args }\n  };\n  const raw = await ctx.helpers.httpRequest({\n    method: 'POST',\n    url: MCP_ENDPOINT,\n    headers: {\n      'Authorization': 'Bearer ' + accessToken,\n      'Content-Type': 'application/json',\n      'Accept': 'application/json, text/event-stream',\n      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'\n    },\n    body: JSON.stringify(payload),\n    returnFullResponse: false\n  });\n  const str = typeof raw === 'string' ? raw : JSON.stringify(raw);\n  for (const line of str.split('\\n')) {\n    if (line.startsWith('data: ')) {\n      const parsed = JSON.parse(line.slice(6));\n      const content = parsed?.result?.content || [];\n      if (content.length > 0 && content[0].type === 'text') {\n        try { return JSON.parse(content[0].text); } catch { return content[0].text; }\n      }\n      return parsed?.result;\n    }\n  }\n  return null;\n}\n\nconst processedIds = staticData.processed_msg_ids || {};\nconst profilesToPoll = [\"lichtenrder_damm_80\", \"wealthyo_official\", \"kylashna\"];\nconst dispatched = [];\n\nfor (const username of profilesToPoll) {\n  try {\n    const convData = await callMcpTool(this, \"get_conversations\", { username, limit: 15 });\n    if (!convData || !Array.isArray(convData.conversations)) continue;\n\n    for (const conv of convData.conversations) {\n      const convId = conv.conversationId || conv.id;\n      if (!convId) continue;\n\n      const msgData = await callMcpTool(this, \"get_messages\", { username, conversationId: String(convId), limit: 20 });\n      const messages = (msgData && Array.isArray(msgData.messages)) ? msgData.messages : [];\n\n      for (const m of messages) {\n        const msgId = String(m.id || m.messageId || `${convId}_${m.createdAt || m.timestamp}`);\n        if (processedIds[msgId]) continue;\n\n        // Only forward follower/visitor messages (skip creator's own outbound replies)\n        const isCreator = m.sender === 'CREATOR' || m.isCreator === true || m.direction === 'OUTBOUND';\n        if (!isCreator && (m.text || m.message)) {\n          const res = await dispatchToClickUp(this, {\n            profile: username,\n            brand: username === 'wealthyo_official' ? 'wealthyo' : (username.includes('lichten') ? 'homelyo' : ''),\n            sender_name: conv.participantName || conv.followerName || conv.username || 'Linktree Follower',\n            sender_contact: conv.participantHandle || '',\n            message: m.text || m.message,\n            created_at: m.createdAt || new Date().toISOString(),\n            source: 'Linktree Native Inbox (MCP)'\n          });\n          dispatched.push({ msgId, username, ...res });\n        }\n        processedIds[msgId] = true;\n      }\n    }\n  } catch (e) {}\n}\n\nstaticData.processed_msg_ids = processedIds;\nreturn [{\n  json: {\n    ok: true,\n    mode: \"scheduled_mcp_poll\",\n    polled_profiles: profilesToPoll,\n    dispatched_count: dispatched.length,\n    dispatched\n  }\n}];\n"
+        }
+      },
+      {
+        "id": "respond-post-webhook",
+        "name": "Respond to Webhook (JSON)",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.1,
+        "position": [
+          880,
+          380
+        ],
+        "parameters": {
+          "respondWith": "firstIncomingItem",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "code-render-portal-html",
+        "name": "Build Direct Message Portal HTML",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          560,
+          580
+        ],
+        "parameters": {
+          "jsCode": "// Render mobile-first Linktree Direct Message Portal (GET /webhook/linktree-message)\nconst query = $input.first().json.query || {};\nconst profile = (query.profile || query.username || 'wealthyo_official').toLowerCase();\nconst isHomelyoDefault = profile.includes('lichten') || profile.includes('homelyo');\nconst defaultBrand = query.brand ? query.brand.toLowerCase() : (isHomelyoDefault ? 'homelyo' : 'wealthyo');\n\nconst html = `<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>Send a Message \u2014 ${defaultBrand === 'homelyo' ? 'Homelyo Resident Concierge' : 'Wealthyo Private Wealth OS'}</title>\n  <style>\n    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }\n    body { background: #070A12; color: #F8FAFC; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }\n    .card { width: 100%; max-width: 460px; background: #0F172A; border: 1px solid #1E293B; border-radius: 20px; padding: 28px; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }\n    .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 4px 12px; border-radius: 999px; background: rgba(16, 185, 129, 0.15); color: #34D399; margin-bottom: 12px; }\n    h1 { font-size: 22px; font-weight: 700; margin-bottom: 6px; color: #FFFFFF; }\n    p.sub { font-size: 14px; color: #94A3B8; margin-bottom: 20px; line-height: 1.5; }\n    label { display: block; font-size: 13px; font-weight: 600; color: #CBD5E1; margin-bottom: 6px; margin-top: 14px; }\n    input, select, textarea { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #334155; background: #090D16; color: #F8FAFC; font-size: 14px; outline: none; transition: border 0.2s; }\n    input:focus, select:focus, textarea:focus { border-color: #10B981; }\n    textarea { min-height: 110px; resize: vertical; }\n    button { width: 100%; margin-top: 22px; padding: 14px; border: none; border-radius: 12px; background: linear-gradient(135deg, #10B981, #059669); color: #052E16; font-weight: 700; font-size: 15px; cursor: pointer; transition: opacity 0.2s; }\n    button:hover { opacity: 0.92; }\n    .status { margin-top: 16px; font-size: 14px; text-align: center; display: none; padding: 12px; border-radius: 10px; }\n    .status.ok { display: block; background: rgba(16, 185, 129, 0.15); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.3); }\n    .status.err { display: block; background: rgba(239, 68, 68, 0.15); color: #F87171; border: 1px solid rgba(239, 68, 68, 0.3); }\n  </style>\n</head>\n<body>\n  <div class=\"card\">\n    <span class=\"badge\">\ud83c\udf32 Linktree Direct Channel (@${profile})</span>\n    <h1>Send Us a Direct Message</h1>\n    <p class=\"sub\">Your message is routed straight to our live ClickUp team channel for an immediate response.</p>\n    <form id=\"msgForm\">\n      <label>Topic / Workspace</label>\n      <select id=\"brand\" name=\"brand\">\n        <option value=\"wealthyo\" ${defaultBrand === 'wealthyo' ? 'selected' : ''}>\ud83c\uddee\ud83c\uddf3 Wealthyo \u2014 Personal Finance & Private Vault</option>\n        <option value=\"homelyo\" ${defaultBrand === 'homelyo' ? 'selected' : ''}>\ud83c\udfe0 Homelyo \u2014 Berlin Apartments & Resident Support</option>\n      </select>\n      <label>Your Name *</label>\n      <input type=\"text\" id=\"sender_name\" required placeholder=\"e.g. Rahul Sharma / Alex M\u00fcller\" />\n      <label>Email or WhatsApp / Phone *</label>\n      <input type=\"text\" id=\"sender_contact\" required placeholder=\"name@example.com or +49 / +91...\" />\n      <label>Your Message *</label>\n      <textarea id=\"message\" required placeholder=\"How can we help you today?\"></textarea>\n      <button type=\"submit\" id=\"submitBtn\">\ud83d\udcac Send Message to Team</button>\n      <div id=\"statusBox\" class=\"status\"></div>\n    </form>\n  </div>\n  <script>\n    const form = document.getElementById('msgForm');\n    const btn = document.getElementById('submitBtn');\n    const statusBox = document.getElementById('statusBox');\n    form.addEventListener('submit', async (e) => {\n      e.preventDefault();\n      btn.disabled = true;\n      btn.textContent = 'Sending...';\n      statusBox.className = 'status';\n      try {\n        const res = await fetch('/webhook/linktree-message', {\n          method: 'POST',\n          headers: { 'Content-Type': 'application/json' },\n          body: JSON.stringify({\n            profile: \"${profile}\",\n            brand: document.getElementById('brand').value,\n            sender_name: document.getElementById('sender_name').value,\n            sender_contact: document.getElementById('sender_contact').value,\n            message: document.getElementById('message').value\n          })\n        });\n        const data = await res.json();\n        if (res.ok && data.ok) {\n          statusBox.textContent = '\u2705 Message delivered to ' + (data.routed_workspace || 'team') + ' ClickUp channel! We will reply shortly.';\n          statusBox.className = 'status ok';\n          form.reset();\n        } else {\n          throw new Error(data.error || 'Failed to send');\n        }\n      } catch (err) {\n        statusBox.textContent = '\u274c Error: ' + err.message;\n        statusBox.className = 'status err';\n      } finally {\n        btn.disabled = false;\n        btn.textContent = '\ud83d\udcac Send Message to Team';\n      }\n    });\n  </script>\n</body>\n</html>`;\n\nreturn [{ json: { html } }];\n"
+        }
+      },
+      {
+        "id": "respond-get-portal-html",
+        "name": "Respond with Portal HTML",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.1,
+        "position": [
+          880,
+          580
+        ],
+        "parameters": {
+          "respondWith": "text",
+          "responseBody": "={{ $json.html }}",
+          "options": {
+            "responseCode": 200,
+            "responseHeaders": {
+              "entries": [
+                {
+                  "name": "Content-Type",
+                  "value": "text/html; charset=utf-8"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Schedule: Poll Linktree MCP Inbox (Every 5m)": {
+        "main": [
+          [
+            {
+              "node": "Linktree MCP Poller & ClickUp Multi-Workspace Router",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Webhook: Direct Linktree Message (POST)": {
+        "main": [
+          [
+            {
+              "node": "Linktree MCP Poller & ClickUp Multi-Workspace Router",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Linktree MCP Poller & ClickUp Multi-Workspace Router": {
+        "main": [
+          [
+            {
+              "node": "Respond to Webhook (JSON)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Webhook: Direct Linktree Message Form (GET)": {
+        "main": [
+          [
+            {
+              "node": "Build Direct Message Portal HTML",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Direct Message Portal HTML": {
+        "main": [
+          [
+            {
+              "node": "Respond with Portal HTML",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "Kylasam Nallagoundanpalayam Arruchamy",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "createdAt": "2026-10-28T01:40:22.706Z",
+    "updatedAt": "2026-10-28T01:40:22.706Z",
+    "workflowPublishHistory": [
+      {
+        "id": 549,
+        "workflowId": "eiNHE1wO5BJZUl1S",
+        "versionId": "2f78caf3-6862-4ca2-aac4-ffbb3d28fb5a",
+        "event": "activated",
+        "userId": "643a52e5-a61e-4c09-a870-3f193f47a8ef",
+        "createdAt": "2026-10-28T01:40:26.530Z"
+      }
+    ]
+  }
+}
